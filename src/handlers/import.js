@@ -4,8 +4,10 @@
  * The stdio server can read the user's disk, so it does the upload-link dance
  * itself instead of sending bytes through the model: zip the folder (or read
  * the .zip) → presign a private upload → PUT the bytes straight to R2 → start
- * the import → poll until the new draft site is ready. Without `filePath` the
- * call goes to mcp-core's hosted handler (size / uploadKey / files modes).
+ * the import → poll until the new draft site is ready. With `siteId` +
+ * `update: true` the upload updates that site instead (mcp-core's
+ * `updateSiteId`). Without `filePath` the call goes to mcp-core's hosted
+ * handler (size / uploadKey / files modes).
  *
  * Reads are confined to the upload folder (`../uploadPath.js`), like
  * `upload_image({ filePath })`.
@@ -13,7 +15,7 @@
 
 const { readFile, stat } = require("node:fs/promises");
 const { extname } = require("node:path");
-const { apiFetch, formatImportStatus, presignImport, startImport } = require("@pagehub/mcp-core");
+const { apiFetch, formatImportStatus, presignImport, startImport, updateSiteId } = require("@pagehub/mcp-core");
 const coreHandlers = require("@pagehub/mcp-core/handlers/remote");
 const { delegateHandlers, withContext } = require("../config");
 const { zipFolder } = require("../folderZip");
@@ -39,8 +41,9 @@ async function readSiteZip(rawPath) {
 const POLL_MS = 3000;
 const TIMEOUT_MS = 90_000;
 
-/** @param {object} args - { filePath, name?, pages? } */
+/** @param {object} args - { filePath, name?, pages?, siteId?, update? } */
 async function importLocalSite(args) {
+  const siteId = updateSiteId(args);
   const bytes = await readSiteZip(args.filePath);
   const { key, uploadUrl, contentType } = await presignImport(bytes.length);
 
@@ -50,7 +53,7 @@ async function importLocalSite(args) {
     throw new Error(`The zip didn't upload (HTTP ${put.status}). Try the import again.${detail ? `\n${detail}` : ""}`);
   }
 
-  const { importId } = await startImport({ uploadKey: key, name: args.name, pages: args.pages });
+  const { importId } = await startImport({ uploadKey: key, name: args.name, pages: args.pages, siteId });
   const deadline = Date.now() + TIMEOUT_MS;
   let status = await fetchStatus(importId);
   while (!DONE.has(status.status) && Date.now() < deadline) {

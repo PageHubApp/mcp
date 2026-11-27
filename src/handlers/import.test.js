@@ -151,6 +151,54 @@ test("restOf brings a capped import's other pages into its site; pages picks whi
   assert.deepEqual(picked.options.pagePaths, ["about.html"]);
 });
 
+test("siteId + update: true updates that site from a folder, uploadKey or inline files", () =>
+  withRoot(async () => {
+    let calls = stubFetch(READY);
+    await import_site({ filePath: "dist", siteId: "site1", update: true });
+    assert.deepEqual(JSON.parse(calls.find(c => c.url.endsWith("/api/import")).body), {
+      source: "html",
+      fileKeys: [KEY],
+      options: {},
+      siteId: "site1",
+      update: true,
+      autoConfirm: true,
+    });
+
+    calls = stubFetch(READY);
+    const res = await import_site({ uploadKey: KEY, siteId: "site1", update: true });
+    const started = JSON.parse(calls.find(c => c.url.endsWith("/api/import")).body);
+    assert.equal(started.siteId, "site1");
+    assert.equal(started.update, true);
+    assert.match(res.content[0].text, /Updating site site1 from the new files \(importId: imp1\)/);
+    assert.match(res.content[0].text, /Before update from new files/);
+
+    calls = stubFetch(READY);
+    const files = [{ path: "index.html", content: "<h1>Hi</h1>" }];
+    await import_site({ files, siteId: "site1", update: true, pages: ["index.html"] });
+    assert.deepEqual(JSON.parse(calls.find(c => c.url.endsWith("/api/import")).body), {
+      source: "html",
+      inlineFiles: files,
+      options: { pagePaths: ["index.html"] },
+      siteId: "site1",
+      update: true,
+      autoConfirm: true,
+    });
+
+    stubFetch(READY);
+    const link = await import_site({ size: 1234, siteId: "site1", update: true });
+    assert.match(link.content[0].text, /import_site\(\{ uploadKey: "imports\/u1\/abc\/file\.zip", siteId: "site1", update: true \}\)/);
+  }));
+
+test("an update needs siteId and update together, and refuses restOf or name", async () => {
+  stubFetch(READY);
+  const files = [{ path: "index.html", content: "<h1>Hi</h1>" }];
+  await assert.rejects(import_site({ files, siteId: "site1" }), /pass both siteId and update: true/);
+  await assert.rejects(import_site({ files, update: true }), /pass both siteId and update: true/);
+  await assert.rejects(import_site({ restOf: "imp0", siteId: "site1", update: true }), /restOf already names its site/);
+  await assert.rejects(import_site({ files, siteId: "site1", update: true, name: "X" }), /keeps the site's name/);
+  await withRoot(() => assert.rejects(import_site({ filePath: "dist", siteId: "site1" }), /pass both siteId/));
+});
+
 test("a capped status names the pages left out and the call that brings them in", async () => {
   const { formatImportStatus } = require("@pagehub/mcp-core");
   const plan = {
